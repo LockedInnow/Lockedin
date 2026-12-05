@@ -62,12 +62,14 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         model: "claude-haiku-5-5",
         max_tokens: 3000,
+        thinking: { type: "disabled" },
         messages: [{ role: "user", content }]
       })
     });
     const data = await r.json();
     if (!r.ok) return fail(502, (data.error && data.error.message) || "Anthropic-fel");
     const text = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+    if (!text.trim()) return fail(502, "Tomt svar från AI (stop: " + data.stop_reason + ")");
     return { statusCode: 200, headers, body: JSON.stringify({ text }) };
   } catch (e) {
     return fail(500, "Serverfel: " + e.message);
