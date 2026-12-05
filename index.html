@@ -36,17 +36,23 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <body>
 <main>
 <h1>📚 PluggAI</h1>
-<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v7]</p>
-<div id="auth" class="box" hidden><b>Logga in eller skapa konto</b><div class="row"><input id="em" type="email" placeholder="E-post" autocomplete="email" style="flex:1;min-width:180px"><input id="pw" type="password" placeholder="Lösenord (minst 6 tecken)" autocomplete="current-password" style="flex:1;min-width:180px"></div><div class="row"><button id="li">Logga in</button><button class="g" id="su">Skapa konto</button></div><div id="ae" class="err" style="margin-top:8px"></div><p class="mu">När du skapar konto sparar vi din e-post och dina kortlekar. Är du under 13 år, fråga en vårdnadshavare först.</p></div>
+<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v9]</p>
+<div id="auth" class="box" hidden><b>Logga in eller skapa konto</b><div class="row"><input id="em" type="email" placeholder="E-post" autocomplete="email" style="flex:1;min-width:180px"><input id="pw" type="password" placeholder="Lösenord (minst 6 tecken)" autocomplete="current-password" style="flex:1;min-width:180px"></div><div class="row"><button id="li">Logga in</button><button class="g" id="su">Skapa konto</button><button class="g" id="fg">Glömt lösenord?</button></div><div id="ae" class="err" style="margin-top:8px"></div>
+<div id="rs" hidden style="margin-top:12px"><b>Återställ lösenord</b>
+<p class="mu" id="rh">Skriv din e-post i fältet ovan och tryck på Skicka kod. Skriv sedan in koden från mejlet och ett nytt lösenord.</p>
+<div class="row"><button id="sc">Skicka kod</button></div>
+<div class="row"><input id="rc" placeholder="Kod från mejlet" inputmode="numeric" autocomplete="one-time-code" style="flex:1;min-width:140px"><input id="np" type="password" placeholder="Nytt lösenord (minst 6 tecken)" autocomplete="new-password" style="flex:1;min-width:180px"></div>
+<div class="row"><button id="rb">Byt lösenord</button><button class="g" id="rx">Avbryt</button></div></div><p class="mu">När du skapar konto sparar vi din e-post och dina kortlekar. Är du under 13 år, fråga en vårdnadshavare först.</p></div>
 <div id="app" hidden><div class="row" style="justify-content:space-between;margin:0 0 12px"><span id="who" class="mu"></span><button class="g" id="lo">Logga ut</button></div>
 
 <div class="box">
 <div id="hud" class="mu" style="margin-bottom:8px"></div><textarea id="src" placeholder="Klistra in text, glosor eller frågor här…"></textarea>
 <div class="row">
 <select id="lvl"><option>Grundskola</option><option selected>Gymnasiet</option></select>
-<select id="n"><option>8</option><option selected>12</option><option>20</option></select>
-<button id="go">✨ Skapa flashcards</button><button class="g" id="phb">📷 Från foto</button><input type="file" id="ph" accept="image/*" hidden>
+<select id="n"><option>8</option><option selected>12</option><option>20</option><option>30</option></select>
+<button id="go">✨ Skapa flashcards</button><button class="g" id="phb">📷 Lägg till bilder</button><input type="file" id="ph" accept="image/*" multiple hidden>
 </div>
+<div id="pics" class="row" hidden><span id="pc" class="mu"></span><button id="mk">✨ Skapa kort av bilderna</button><button class="g" id="cl">Rensa</button></div>
 <div id="msg" class="mu"></div>
 </div>
 
@@ -64,9 +70,9 @@ const $=id=>document.getElementById(id);
 let cards=[],queue=[],flip=false,mode=1,qi=0,score=0,sample=null;
 const W="Du är en peppig studiecoach för svenska elever. ";
 
-sample=async(p,o)=>{let image;if(o&&o.images&&o.images[0])image=await shrink(o.images[0]);const {data:{session}}=await sb.auth.getSession();const r=await fetch("/.netlify/functions/ai",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+(session?session.access_token:"")},body:JSON.stringify({prompt:p,image})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+": "+(j.error||"okänt fel"));return j};
+sample=async(p,o)=>{let images;if(o&&o.images&&o.images.length)images=await Promise.all(o.images.map(shrink));const {data:{session}}=await sb.auth.getSession();const r=await fetch("/.netlify/functions/ai",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+(session?session.access_token:"")},body:JSON.stringify({prompt:p,images})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(r.status+": "+(j.error||"okänt fel"));return j};
 sample.limits=async()=>({images:true});
-function shrink(f){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1400/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);c.getContext("2d").drawImage(i,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",.8).split(",")[1])};i.onerror=()=>rej(new Error("Kunde inte läsa bilden"));i.src=URL.createObjectURL(f)})}
+function shrink(f){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>{const s=Math.min(1,1600/Math.max(i.width,i.height)),c=document.createElement("canvas");c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);c.getContext("2d").drawImage(i,0,0,c.width,c.height);res(c.toDataURL("image/jpeg",.75).split(",")[1])};i.onerror=()=>rej(new Error("Kunde inte läsa bilden"));i.src=URL.createObjectURL(f)})}
 
 function load(){try{return JSON.parse(localStorage.getItem("decks")||"[]")}catch(e){return[]}}
 function store(d){try{localStorage.setItem("decks",JSON.stringify(d))}catch(e){}}
@@ -186,6 +192,50 @@ $("view").innerHTML=`<div class="row"><input id="nm" placeholder="Namn på kortl
 $("sv").onclick=async()=>{const {error}=await sb.from("decks").insert({name:$("nm").value||"Kortlek",cards});$("sv").textContent=error?"Kunde inte spara":"Sparad ✅";if(!error)decks()};
 $("cp").onclick=()=>{$("cd").select();try{navigator.clipboard.writeText(code)}catch(e){}$("cp").textContent="Kopierad ✅"};
 $("im").onclick=()=>{try{cards=JSON.parse(decodeURIComponent(escape(atob($("imp").value.trim()))));start()}catch(e){$("im").textContent="Ogiltig kod"}}}
+
+var recovering=false;
+function gate(u){user=u||null;const sh=!user||recovering;$("auth").hidden=!sh;$("app").hidden=sh;$("who").textContent=user?user.email:"";decks()}
+const sess=()=>sb.auth.getSession().then(({data})=>gate(data.session&&data.session.user));
+const say=(t,bad)=>{$("ae").className=bad?"err":"mu";$("ae").style.marginTop="8px";$("ae").textContent=t};
+sb.auth.onAuthStateChange(e=>{if(e==="PASSWORD_RECOVERY"){recovering=true;$("rs").hidden=false;$("rc").hidden=true;$("sc").hidden=true;$("rh").textContent="Välj ett nytt lösenord.";setTimeout(sess,0)}});
+$("fg").onclick=()=>{$("rs").hidden=false;say("")};
+$("rx").onclick=()=>{recovering=false;$("rs").hidden=true;$("rc").hidden=false;$("sc").hidden=false;say("");sess()};
+$("sc").onclick=async()=>{const email=$("em").value.trim();if(!email){say("Skriv din e-post i fältet längst upp först.",1);return}
+const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin});
+if(error){say(sv(error.message),1);return}
+say("Om kontot finns har vi skickat ett mejl. Skriv in koden och ditt nya lösenord här.")};
+$("rb").onclick=async()=>{const pw=$("np").value;if(pw.length<6){say("Lösenordet måste vara minst 6 tecken.",1);return}
+recovering=true;
+if(!$("rc").hidden){const {error}=await sb.auth.verifyOtp({email:$("em").value.trim(),token:$("rc").value.trim(),type:"recovery"});
+if(error){recovering=false;say("Fel eller utgången kod.",1);return}}
+const {error:e2}=await sb.auth.updateUser({password:pw});
+if(e2){say(sv(e2.message),1);return}
+recovering=false;$("rs").hidden=true;$("np").value="";$("rc").value="";$("rc").hidden=false;$("sc").hidden=false;say("Klart! Lösenordet är bytt.");sess()};
+
+var pics=[];
+function pcount(){$("pics").hidden=!pics.length;$("pc").textContent="📷 "+pics.length+(pics.length==1?" bild vald":" bilder valda")+" (max 12)"}
+$("ph").onchange=e=>{pics=pics.concat([...e.target.files]).slice(0,12);e.target.value="";pcount()};
+$("cl").onclick=()=>{pics=[];pcount()};
+$("mk").onclick=async()=>{
+  const m=$("msg");if(!pics.length||!sample)return;
+  $("mk").disabled=$("go").disabled=$("phb").disabled=true;m.className="mu";
+  try{
+    const txt=[];
+    for(let i=0;i<pics.length;i+=2){
+      const g=pics.slice(i,i+2);
+      m.textContent="Läser bilder "+(i+1)+"–"+(i+g.length)+" av "+pics.length+"…";
+      const r=await sample("Skriv av ALL text från bilderna i ordning. Behåll rubriker, listor och formler. Svara bara med texten, inga kommentarer.",{images:g});
+      txt.push(r.text);
+    }
+    const extra=$("src").value.trim();if(extra)txt.push(extra);
+    m.textContent="Skapar flashcards av allt material…";
+    const all=txt.join("\n\n---\n\n").slice(0,55000);
+    const out=await ask(W+`Skapa ${$("n").value} flashcards på svenska från all text nedan, som kommer från flera skärmbilder i ordning. Nivå: ${$("lvl").value}. Slå ihop överlappande innehåll, täck hela materialet jämnt och undvik dubbletter. Svara ENDAST med en JSON-array [{"q":"fråga","a":"svar"}], inga backticks.\n\nTEXT:\n${all}`);
+    cards=parse(out);if(!cards.length)throw new Error("Tomt svar: "+out.slice(0,150));
+    start();m.textContent="Klart! "+cards.length+" kort av "+pics.length+" bilder.";pics=[];pcount();
+  }catch(x){m.className="err";m.textContent="Något gick snett – "+((x&&x.message)||"försök igen")}
+  $("mk").disabled=$("go").disabled=$("phb").disabled=false;
+};
 </script>
 </body>
 </html>
