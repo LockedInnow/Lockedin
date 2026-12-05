@@ -36,7 +36,7 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <body>
 <main>
 <h1>📚 PluggAI</h1>
-<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v9]</p>
+<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v10]</p>
 <div id="auth" class="box" hidden><b>Logga in eller skapa konto</b><div class="row"><input id="em" type="email" placeholder="E-post" autocomplete="email" style="flex:1;min-width:180px"><input id="pw" type="password" placeholder="Lösenord (minst 6 tecken)" autocomplete="current-password" style="flex:1;min-width:180px"></div><div class="row"><button id="li">Logga in</button><button class="g" id="su">Skapa konto</button><button class="g" id="fg">Glömt lösenord?</button></div><div id="ae" class="err" style="margin-top:8px"></div>
 <div id="rs" hidden style="margin-top:12px"><b>Återställ lösenord</b>
 <p class="mu" id="rh">Skriv din e-post i fältet ovan och tryck på Skicka kod. Skriv sedan in koden från mejlet och ett nytt lösenord.</p>
@@ -46,7 +46,7 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <div id="app" hidden><div class="row" style="justify-content:space-between;margin:0 0 12px"><span id="who" class="mu"></span><button class="g" id="lo">Logga ut</button></div>
 
 <div class="box">
-<div id="hud" class="mu" style="margin-bottom:8px"></div><textarea id="src" placeholder="Klistra in text, glosor eller frågor här…"></textarea>
+<div id="hud" class="mu" style="margin-bottom:8px"></div><textarea id="src" placeholder="Skriv vad provet gäller, eller klistra in anteckningar. Bilder du lägger till används som material."></textarea>
 <div class="row">
 <select id="lvl"><option>Grundskola</option><option selected>Gymnasiet</option></select>
 <select id="n"><option>8</option><option selected>12</option><option>20</option><option>30</option></select>
@@ -236,6 +236,32 @@ $("mk").onclick=async()=>{
   }catch(x){m.className="err";m.textContent="Något gick snett – "+((x&&x.message)||"försök igen")}
   $("mk").disabled=$("go").disabled=$("phb").disabled=false;
 };
+
+function pcount(){$("pics").hidden=!pics.length;$("pc").textContent="📷 "+pics.length+(pics.length==1?" bild vald":" bilder valda")+" (max 12) – tryck på ✨ Skapa flashcards"}
+const oldGo=$("go").onclick;
+async function runPics(){
+  const m=$("msg");if(!pics.length||!sample)return;
+  $("go").disabled=$("phb").disabled=true;m.className="mu";
+  try{
+    const txt=[];
+    for(let i=0;i<pics.length;i+=2){
+      const g=pics.slice(i,i+2);
+      m.textContent="Läser bilder "+(i+1)+"–"+(i+g.length)+" av "+pics.length+"…";
+      const r=await sample("Skriv av ALL text från bilderna i ordning. Behåll rubriker, rader, strofer och formler. Svara bara med texten, inga kommentarer.",{images:g});
+      txt.push(r.text);
+    }
+    m.textContent="Skapar flashcards av allt material…";
+    const mine=$("src").value.trim();
+    const mat=txt.join("\n\n---\n\n").slice(0,55000);
+    const out=await ask(W+`Skapa ${$("n").value} flashcards på svenska i ETT sammanhängande kortset. Nivå: ${$("lvl").value}.\n\nELEVENS EGEN TEXT (kan vara instruktioner om provet, eget material eller båda – följ den för att förstå vad provet gäller och vad korten ska fokusera på, och använd eventuellt eget material i den som underlag):\n${mine||"(ingen)"}\n\nMATERIAL FRÅN ELEVENS BILDER (i ordning):\n${mat}\n\nRegler: Använd både elevens text och bildmaterialet tillsammans i samma kortset. Täck hela materialet jämnt och undvik dubbletter. Är materialet dikter och eleven inte skrivit något annat: gör frågor om tema, budskap, bildspråk och stilfigurer, författare, tid och epok samt vad enskilda strofer betyder, och citera bara korta rader när det behövs. Svara ENDAST med en JSON-array [{"q":"fråga","a":"svar"}], inga backticks.`);
+    cards=parse(out);if(!cards.length)throw new Error("Tomt svar: "+out.slice(0,150));
+    start();m.textContent="Klart! "+cards.length+" kort av "+pics.length+" bilder och din text.";pics=[];pcount();
+  }catch(x){m.className="err";m.textContent="Något gick snett – "+((x&&x.message)||"försök igen")}
+  $("go").disabled=$("phb").disabled=false;
+}
+$("mk").hidden=true;
+$("mk").onclick=runPics;
+$("go").onclick=()=>pics.length?runPics():oldGo();
 </script>
 </body>
 </html>
