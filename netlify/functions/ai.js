@@ -33,18 +33,21 @@ exports.handler = async (event) => {
   if (!uid) return fail(401, "Logga in för att använda AI:n.");
 
   const ip = h["x-nf-client-connection-ip"] || (h["x-forwarded-for"] || "").split(",")[0] || "okänd";
-  if (limited("u:" + uid, 30) || limited("ip:" + ip, 90)) {
+  if (limited("u:" + uid, 60) || limited("ip:" + ip, 150)) {
     return fail(429, "För många förfrågningar. Vänta en stund och försök igen.");
   }
 
-  let prompt, image;
-  try { ({ prompt, image } = JSON.parse(event.body)); }
+  let prompt, images;
+  try { ({ prompt, images } = JSON.parse(event.body)); }
   catch { return fail(400, "Bad request"); }
-  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 10000) return fail(400, "Fel längd");
-  if (image !== undefined && (typeof image !== "string" || image.length > 4000000)) return fail(400, "Bilden är för stor");
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 60000) return fail(400, "Fel längd");
+  if (images !== undefined) {
+    if (!Array.isArray(images) || images.length > 4 || images.some(i => typeof i !== "string") ||
+        images.reduce((n, i) => n + i.length, 0) > 5000000) return fail(400, "Bilderna är för stora");
+  }
 
-  const content = image
-    ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+  const content = images && images.length
+    ? [...images.map(data => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
        { type: "text", text: prompt }]
     : prompt;
 
