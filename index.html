@@ -36,7 +36,7 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <body>
 <main>
 <h1>📚 PluggAI</h1>
-<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v10]</p>
+<p class="sub">Klistra in dina anteckningar eller frågor – AI:n gör dem till flashcards, quiz och minnestricks. [v12]</p>
 <div id="auth" class="box" hidden><b>Logga in eller skapa konto</b><div class="row"><input id="em" type="email" placeholder="E-post" autocomplete="email" style="flex:1;min-width:180px"><input id="pw" type="password" placeholder="Lösenord (minst 6 tecken)" autocomplete="current-password" style="flex:1;min-width:180px"></div><div class="row"><button id="li">Logga in</button><button class="g" id="su">Skapa konto</button><button class="g" id="fg">Glömt lösenord?</button></div><div id="ae" class="err" style="margin-top:8px"></div>
 <div id="rs" hidden style="margin-top:12px"><b>Återställ lösenord</b>
 <p class="mu" id="rh">Skriv din e-post i fältet ovan och tryck på Skicka kod. Skriv sedan in koden från mejlet och ett nytt lösenord.</p>
@@ -50,7 +50,7 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <div class="row">
 <select id="lvl"><option>Grundskola</option><option selected>Gymnasiet</option></select>
 <select id="n"><option>8</option><option selected>12</option><option>20</option><option>30</option></select>
-<button id="go">✨ Skapa flashcards</button><button class="g" id="phb">📷 Lägg till bilder</button><input type="file" id="ph" accept="image/*" multiple hidden>
+<button id="go">✨ Skapa flashcards</button><button class="g" id="phb">📎 Lägg till filer</button><input type="file" id="ph" accept="image/*,video/*,.pdf,.pptx,.docx,.txt,.md" multiple hidden>
 </div>
 <div id="pics" class="row" hidden><span id="pc" class="mu"></span><button id="mk">✨ Skapa kort av bilderna</button><button class="g" id="cl">Rensa</button></div>
 <div id="msg" class="mu"></div>
@@ -65,6 +65,8 @@ input{padding:9px;border-radius:10px;border:1px solid var(--bd);background:var(-
 <div class="box"><b>Sparade kortlekar</b><div id="decks" class="mu">Inga sparade än.</div></div>
 </div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 let cards=[],queue=[],flip=false,mode=1,qi=0,score=0,sample=null;
@@ -247,7 +249,7 @@ async function runPics(){
     for(let i=0;i<pics.length;i+=2){
       const g=pics.slice(i,i+2);
       m.textContent="Läser bilder "+(i+1)+"–"+(i+g.length)+" av "+pics.length+"…";
-      const r=await sample("Skriv av ALL text från bilderna i ordning. Behåll rubriker, rader, strofer och formler. Svara bara med texten, inga kommentarer.",{images:g});
+      const r=await sample("Skriv av ALL text från bilderna i ordning. Behåll rubriker, rader, strofer och formler. Innehåller en bild ett diagram, en graf, en tabell, ett schema eller en bild: beskriv den kort men noggrant (vad den visar, axlar och enheter, värden, samband, pilar) så att man kan göra studiefrågor av den. Svara bara med texten och beskrivningarna, inga andra kommentarer.",{images:g});
       txt.push(r.text);
     }
     m.textContent="Skapar flashcards av allt material…";
@@ -260,6 +262,156 @@ async function runPics(){
   $("go").disabled=$("phb").disabled=false;
 }
 $("mk").hidden=true;
+$("mk").onclick=runPics;
+$("go").onclick=()=>pics.length?runPics():oldGo();
+
+const MAXIMG=30;
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const xmlDec=t=>t.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
+const xmlText=(x,end)=>xmlDec(x.split(end).join("\n").replace(/<[^>]+>/g,"")).replace(/\n{3,}/g,"\n\n").trim();
+const toBlob=(c,q)=>new Promise(r=>c.toBlob(r,"image/jpeg",q||.75));
+const num=s=>parseInt(s.match(/(\d+)\.xml$/)[1]);
+async function docxItem(f){
+  if(!window.JSZip)throw new Error("Word-läsaren kunde inte laddas");
+  const z=await JSZip.loadAsync(await f.arrayBuffer());
+  const d=z.file("word/document.xml");
+  if(!d)throw new Error(f.name+": kunde inte läsa dokumentet (använd .docx)");
+  return {kind:"txt",name:f.name,text:xmlText(await d.async("string"),"</w:p>")};
+}
+async function videoItems(f){
+  const url=URL.createObjectURL(f),v=document.createElement("video");
+  v.muted=true;v.playsInline=true;v.preload="auto";v.src=url;
+  await new Promise((res,rej)=>{v.onloadedmetadata=res;v.onerror=()=>rej(new Error(f.name+": webbläsaren kan inte läsa videon"))});
+  const d=v.duration;if(!isFinite(d)||d<=0)throw new Error(f.name+": kunde inte läsa videons längd");
+  const c=document.createElement("canvas"),out=[],n=10;
+  for(let i=0;i<n;i++){
+    await new Promise(res=>{v.onseeked=res;setTimeout(res,4000);v.currentTime=d*(i+.5)/n});
+    const s=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight));
+    c.width=Math.round(v.videoWidth*s);c.height=Math.round(v.videoHeight*s);
+    c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+    out.push({kind:"img",video:true,name:f.name+" bild "+(i+1),blob:await toBlob(c)});
+  }
+  URL.revokeObjectURL(url);return out;
+}
+function chartText(x){
+  const vs=s=>[...s.matchAll(/<c:v>([^<]*)<\/c:v>/g)].map(k=>xmlDec(k[1]));
+  const title=[...x.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map(m=>xmlDec(m[1])).join(" ").trim();
+  const kind=(x.match(/<c:(bar|line|pie|area|scatter|doughnut|radar)Chart>/)||[])[1]||"";
+  const sers=[...x.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)].map(m=>{
+    const b=m[1],nm=(b.match(/<c:tx>[\s\S]*?<c:v>([^<]*)<\/c:v>/)||[])[1]||"";
+    const c=vs((b.match(/<c:(?:cat|xVal)>([\s\S]*?)<\/c:(?:cat|xVal)>/)||[])[1]||"");
+    const v=vs((b.match(/<c:(?:val|yVal)>([\s\S]*?)<\/c:(?:val|yVal)>/)||[])[1]||"");
+    return "    Serie "+xmlDec(nm)+": "+v.map((y,i)=>(c[i]!==undefined?c[i]:i+1)+"="+y).join(", ");
+  });
+  return "[Diagram"+(kind?" ("+kind+")":"")+(title?" '"+title+"'":"")+"]\n"+sers.join("\n");
+}
+const bigEnough=b=>new Promise(res=>{const u=URL.createObjectURL(b),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i.width>=150&&i.height>=150)};i.onerror=()=>{URL.revokeObjectURL(u);res(false)};i.src=u});
+async function pptxItem(f){
+  if(!window.JSZip)throw new Error("PowerPoint-läsaren kunde inte laddas");
+  const z=await JSZip.loadAsync(await f.arrayBuffer());
+  const names=Object.keys(z.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>num(a)-num(b));
+  if(!names.length)throw new Error(f.name+": hittade inga bilder i presentationen (använd .pptx, inte .ppt)");
+  const out=[],imgs=[],seen=new Set(),mime={png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif",webp:"image/webp",bmp:"image/bmp"};
+  const read=async p=>{const e=z.file(p);return e?await e.async("string"):""};
+  for(const n of names){
+    const k=num(n),sx=await z.file(n).async("string");
+    let line="[Bild "+k+"] "+xmlText(sx,"</a:p>");
+    const rels=await read("ppt/slides/_rels/slide"+k+".xml.rels"),map=[];
+    for(const m of rels.matchAll(/<Relationship\b[^>]*>/g)){
+      const ty=(m[0].match(/\bType="([^"]+)"/)||[])[1]||"",tg=(m[0].match(/\bTarget="([^"]+)"/)||[])[1];
+      if(tg)map.push({ty,path:"ppt/"+tg.replace(/^\.\.\//,"").replace(/^\/?ppt\//,"")});
+    }
+    for(const {ty,path} of map){
+      if(/\/chart$/.test(ty))line+="\n  "+chartText(await read(path));
+      else if(/\/diagramData$/.test(ty))line+="\n  [SmartArt] "+xmlText(await read(path),"</a:p>").replace(/\n+/g," | ");
+      else if(/\/image$/.test(ty)&&!seen.has(path)){
+        seen.add(path);
+        const e=z.file(path),ext=path.split(".").pop().toLowerCase();
+        if(!e||!mime[ext])continue;
+        const b=new Blob([await e.async("uint8array")],{type:mime[ext]});
+        if(b.size<8000||!(await bigEnough(b)))continue;
+        imgs.push({kind:"img",name:f.name+" bild "+k,blob:b});
+      }
+    }
+    out.push(line);
+  }
+  return [{kind:"txt",name:f.name,text:out.join("\n")}].concat(imgs);
+}
+async function pdfItems(f){
+  if(!window.pdfjsLib)throw new Error("PDF-läsaren kunde inte laddas");
+  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  const N=Math.min(pdf.numPages,40),items=[],text=[],O=pdfjsLib.OPS;
+  const imgOps=new Set([O.paintImageXObject,O.paintInlineImageXObject,O.paintImageMaskXObject,O.paintJpegXObject].filter(x=>x!==undefined));
+  for(let p=1;p<=N;p++){
+    const page=await pdf.getPage(p);
+    const tc=await page.getTextContent();
+    const t=tc.items.map(i=>i.str).join(" ").replace(/\s+/g," ").trim();
+    if(t.length>=40)text.push("[Sida "+p+"] "+t);
+    let im=0,paths=0;
+    for(const o of (await page.getOperatorList()).fnArray){if(imgOps.has(o))im++;else if(o===O.constructPath)paths++}
+    if(t.length<40||im>0||paths>60){
+      const vp=page.getViewport({scale:1.5}),c=document.createElement("canvas");
+      c.width=vp.width;c.height=vp.height;
+      await page.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;
+      items.push({kind:"img",name:f.name+" s."+p,blob:await toBlob(c)});
+    }
+  }
+  if(text.length)items.unshift({kind:"txt",name:f.name,text:text.join("\n")});
+  return items;
+}
+async function addFile(f){
+  const n=f.name.toLowerCase(),ty=f.type||"";
+  if(ty.startsWith("image/"))return [{kind:"img",name:f.name,blob:f}];
+  if(ty.startsWith("video/")||/\.(mp4|mov|webm|m4v)$/.test(n))return await videoItems(f);
+  if(n.endsWith(".pdf"))return await pdfItems(f);
+  let its;
+  if(n.endsWith(".pptx"))its=await pptxItem(f);
+  else if(n.endsWith(".docx"))its=[await docxItem(f)];
+  else if(/\.(txt|md)$/.test(n))its=[{kind:"txt",name:f.name,text:await f.text()}];
+  else throw new Error(f.name+": filtypen stöds inte (använd bild, PDF, pptx, docx, txt eller video)");
+  if(!its.some(x=>x.kind==="img"||x.text.replace(/\[[^\]]*\]/g,"").trim().length>=20))throw new Error(f.name+": nästan ingenting att läsa hittades. Spara den som PDF och försök igen.");
+  return its;
+}
+function pcount(){
+  $("pics").hidden=!pics.length;
+  const im=pics.filter(x=>x.kind==="img").length,tx=pics.length-im;
+  $("pc").textContent="📎 "+im+" bilder, "+tx+" textdelar (max "+MAXIMG+" bilder) – tryck på ✨ Skapa flashcards";
+}
+$("ph").onchange=async e=>{
+  const fs=[...e.target.files];e.target.value="";const m=$("msg");let warn="";
+  $("go").disabled=$("phb").disabled=true;
+  for(const f of fs){
+    m.className="mu";m.textContent="Förbereder "+f.name+"…";
+    try{
+      const its=await addFile(f);
+      let room=MAXIMG-pics.filter(x=>x.kind==="img").length,add=[];
+      for(const it of its){if(it.kind==="img"){if(room>0){add.push(it);room--}else warn="Gränsen på "+MAXIMG+" bilder nåddes, resten av "+f.name+" hoppades över."}else add.push(it)}
+      pics=pics.concat(add);pcount();
+    }catch(x){warn=(x&&x.message)||"Kunde inte läsa filen"}
+  }
+  m.className=warn?"err":"mu";m.textContent=warn;
+  $("go").disabled=$("phb").disabled=false;
+};
+async function runPics(){
+  const m=$("msg");if(!pics.length||!sample)return;
+  $("go").disabled=$("phb").disabled=true;m.className="mu";
+  try{
+    const imgs=pics.filter(x=>x.kind==="img"),parts=pics.filter(x=>x.kind==="txt").map(x=>"### "+x.name+"\n"+x.text);
+    for(let i=0;i<imgs.length;i+=2){
+      const g=imgs.slice(i,i+2);
+      m.textContent="Läser bilder "+(i+1)+"–"+(i+g.length)+" av "+imgs.length+"…";
+      const r=await sample("Skriv av ALL text från bilderna i ordning. Behåll rubriker, rader, strofer och formler. Innehåller en bild ett diagram, en graf, en tabell, ett schema eller en bild: beskriv den kort men noggrant (vad den visar, axlar och enheter, värden, samband, pilar) så att man kan göra studiefrågor av den. Svara bara med texten och beskrivningarna, inga andra kommentarer.",{images:g.map(x=>x.blob)});
+      parts.push("### "+g.map(x=>x.name).join(" + ")+"\n"+r.text);
+    }
+    m.textContent="Skapar flashcards av allt material…";
+    const mine=$("src").value.trim(),vid=imgs.some(x=>x.video);
+    const mat=parts.join("\n\n---\n\n").slice(0,55000);
+    const out=await ask(W+`Skapa ${$("n").value} flashcards på svenska i ETT sammanhängande kortset. Nivå: ${$("lvl").value}.\n\nELEVENS EGEN TEXT (kan vara instruktioner om provet, eget material eller båda – följ den för att förstå vad provet gäller och vad korten ska fokusera på, och använd eventuellt eget material i den som underlag):\n${mine||"(ingen)"}\n\nMATERIAL FRÅN ELEVENS FILER (bilder, PDF, presentationer, dokument, bildrutor ur video):\n${mat}\n\n${vid?"OBS: videomaterialet består bara av bildrutor, inget ljud eller tal. Basera inte korten på sådant som kanske sades i videon.\n\n":""}Regler: Använd både elevens text och materialet tillsammans i samma kortset. Täck hela materialet jämnt och undvik dubbletter. Är materialet dikter och eleven inte skrivit något annat: gör frågor om tema, budskap, bildspråk och stilfigurer, författare, tid och epok samt vad enskilda strofer betyder, och citera bara korta rader när det behövs. Svara ENDAST med en JSON-array [{"q":"fråga","a":"svar"}], inga backticks.`);
+    cards=parse(out);if(!cards.length)throw new Error("Tomt svar: "+out.slice(0,150));
+    start();m.textContent="Klart! "+cards.length+" kort av "+pics.length+" delar och din text.";pics=[];pcount();
+  }catch(x){m.className="err";m.textContent="Något gick snett – "+((x&&x.message)||"försök igen")}
+  $("go").disabled=$("phb").disabled=false;
+}
 $("mk").onclick=runPics;
 $("go").onclick=()=>pics.length?runPics():oldGo();
 </script>
